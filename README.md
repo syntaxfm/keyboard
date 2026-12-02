@@ -9,7 +9,7 @@ Remap everything right from a web page, with no app to download.
 
 ## Features
 
-- **Remap any key, the knob press, the joystick press and its four directions,** and the knob's left/right turns.
+- **Remap any key, the knob press, the joystick press and its four directions, the RGB switch on the underside,** and the knob's left/right turns.
 - **Actions:**
   - normal keys
   - shortcuts like Ctrl+C (stored as macros)

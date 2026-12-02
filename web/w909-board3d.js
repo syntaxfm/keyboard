@@ -415,7 +415,7 @@ const W909Board3D = (() => {
     scene.add(joyGroup);
 
     const special = (sel) => slots.find((s) => s.matches(sel));
-    const knobEl = special('[data-key="2"]'), joyEl = special('[data-key="42"]');
+    const knobEl = special(".knob-cap"), joyEl = special(".joy-cap"); // by class, so 3D follows the 2D buttons' indexes
     if (knobEl) parts.push({ el: knobEl, group: knobGroup, mats: [knobMat], baseY: knobGroup.position.y, travel: 0, max: 1.4, anchor: new THREE.Vector3(KNOB.x, TA.top + 0.5, KNOB.z - r - 1), hit: knob });
     if (joyEl) parts.push({ el: joyEl, group: joyGroup, mats: [joyMat], baseY: joyGroup.position.y, travel: 0, max: 1.5, anchor: new THREE.Vector3(JOY.x, TC.top + 0.5, JOY.z + JOY.r + 3), hit: [stem, joyCap], joystick: true });
 

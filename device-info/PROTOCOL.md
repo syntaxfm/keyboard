@@ -40,4 +40,4 @@ Physical layout (Syntax W909, from photos plus the factory keymap):
 - Top row: knob press = 34; keys 1-6 = 40, 32, 24, 16, 8, 0.
 - Middle row: 7 = 41, 8 = 33, 9 = 25, 0 = 17, . = 9, ENTER (2u) = 1.
 - Bottom row: − (1.5u) = 10, + = 18, space bar = 26, joystick press = 42.
-- Underside: rgb switch = 2
+- Underside: RGB switch = 2 (factory: LED mode cycle).
