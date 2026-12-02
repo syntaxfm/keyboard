@@ -1,8 +1,24 @@
 # W909 Pro configuration protocol (verified on firmware 2.3.0400)
 
 Transport: HID feature report ID 6 (vendor page 0xFF01), 40 data bytes, on the USB-cable interface (VID 0xB6A4, PID 0x4100).
-Over the 2.4G receiver (PID 0x4101), reads work while the keyboard is in 2.4G mode, but writes are ignored. While the
-keyboard is cabled, the receiver echoes commands and returns no data. Configure over the cable.
+Over the 2.4G receiver (PID 0x4101), reads work while the keyboard is in 2.4G mode. An early note (initial commit, test
+conditions not recorded) says writes are ignored there; that has **not** been re-tested and is contradicted by the vendor
+app, which writes to the receiver exactly as to the cable. While the keyboard is cabled, the receiver echoes commands and
+returns no data. Configure over the cable until a wireless write is verified (see "Wireless transports" below).
+
+### Wireless transports (from the vendor app; not yet verified on this W909)
+
+- **2.4G receiver:** SXS-W909 sends the same 41-byte frame with `HidD_SetFeature` on the receiver's handle when no cable
+  device is present (send routine at `0x4b5bb0`, handle chosen by global `0x52f038`), then sleeps 50 ms (20 ms after reads).
+  No receiver-specific write block was found.
+- **Bluetooth LE:** the app loads `BLE_Lib.dll` (a .NET COM server, CLSID `C5D8DD62-0400-41C8-8DA8-910B399D8C1D`,
+  interface `Com_BLE_Control` with `StartMatch(name, hwnd, msg)`, `CloseBLE()`, `WriteBLE(hexString)`). Once a BLE device
+  is matched, the same send routine hex-encodes the full 41-byte frame **including report id `06`** and calls `WriteBLE`
+  instead of `HidD_SetFeature`. `BLE_Lib` writes it to characteristic `0000fff1-…-00805f9b34fb` in service
+  `0000fff0-…-00805f9b34fb` (with response if the characteristic has the Write property, otherwise without), and
+  subscribes to notifications on the same characteristic. A notification starting with `06` is a report-6 reply
+  (`06 00 01 cmd seq …`, data from byte 9); one starting with `05` is the key-matrix report. Battery is the standard
+  0x180F/0x2A19. It only looks for an already connected LE device whose name matches the configured name.
 
 The vendor app also accepts VID 0x36A4 (same PIDs). No unit with it has been seen; the page accepts it anyway.
 

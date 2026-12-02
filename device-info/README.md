@@ -14,6 +14,7 @@ The wire protocol itself is in [PROTOCOL.md](PROTOCOL.md).
 | [innoextract](https://constexpr.org/innoextract/) (development build, for Inno Setup 6.3) | Unpacks the installer without running it | |
 | `llvm-objdump` (Xcode) | Disassembler | Used to read the configurator's HID code |
 | Photos of the pad | Physical layout and keycap legends | The key positions used in the web UI |
+| [luftaquila/w910-webdriver](https://github.com/luftaquila/w910-webdriver) ([PROTOCOL.md](https://github.com/luftaquila/w910-webdriver/blob/main/PROTOCOL.md)) | Open configurator for the sibling **W910** (same VIDs, PIDs `0x4100`/`0x4101`, same 41-byte frame) | Reports configuration writes working through the 2.4G receiver while the keyboard is in 2.4G mode, and over BLE via service `FFF0` / characteristic `FFF1` (BLE name `SXS-W910BT`). Corroborates the vendor-app reading below; it is a different model, not a test of the W909 |
 | Product listings ([Adventurers W909](https://camelcamelcamel.com/product/B0F5431KGD), [MKESPN W909](https://keeb-finder.com/keyboards/filter/brand-MKESPN)) | Retail versions of the same tri-mode pad | Confirms it's a generic tri-mode (USB / Bluetooth / 2.4G) design |
 
 The vendor software is copyrighted and is **not** included in this repository.
@@ -61,7 +62,10 @@ The vendor software is copyrighted and is **not** included in this repository.
 ## Verified on the hardware
 
 - Reads and writes of keys, knob, lighting, macros, profile and sleep timer work over the **cable**, and **persist** across unplug/replug.
-- Over the **2.4G receiver**, reads work in 2.4G mode but **writes are ignored**. While the keyboard is cabled, the receiver returns no data.
+- Over the **2.4G receiver**, reads work in 2.4G mode. The note that **writes are ignored** there dates from the initial
+  commit with no recorded test conditions (lighting or keys? keyboard awake? cable unplugged?). It was not reproduced
+  during the 2026-11-30 work and conflicts with the vendor app and the W910 project (see "Wireless configuration"). While
+  the keyboard is cabled, the receiver returns no data.
 - Settings are **per profile** (two profiles). Reads and writes apply to the active profile.
 - There are **16 macro slots per profile**. Writes to slot 16+ are silently dropped; a key just points at a slot.
 - A macro header of `01 00` plays once (typed "hi" and "CJ" on test keys).
@@ -72,6 +76,26 @@ The vendor software is copyrighted and is **not** included in this repository.
 - Effect names from the app match what the pad does.
 - Input report 5 streams the switch matrix: byte row+1, bit col is set while index row*8 + col is held (keys 1 and 6
   read as 40 and 0).
+
+## Wireless configuration (investigated 2026-11-30)
+
+Static analysis of the vendor app (`SXS-W909.exe` 1.0.5 and its `BLE_Lib.dll`, unpacked locally, never run) plus the W910
+project above. Details are in [PROTOCOL.md](PROTOCOL.md#wireless-transports-from-the-vendor-app-not-yet-verified-on-this-w909).
+
+- **The vendor app has no wireless write restriction.** Its single send routine writes report 6 with `HidD_SetFeature`
+  to whichever handle is current (cable or receiver), or, once a BLE device is matched, sends the same 41-byte frame as a
+  hex string to `BLE_Lib.WriteBLE`. `Ndevice.json` lists the receiver (`isUSB: 0`) as a normal configurable device.
+- **BLE:** GATT service `0xFFF0`, characteristic `0xFFF1` (write + notify), frame = `06 00 01 cmd seq arg addrLE len data`,
+  replies arrive as `06 …` notifications. The app looks only for an LE device that Windows already has connected.
+  The W909's BLE name is not known; by analogy with the W910 (`SXS-W910BT`) it is probably `SXS-W909BT` (inference).
+- **Observed on this Mac (2026-11-30, read-only):** cable connected (`b6a4:4100`); no receiver enumerated; the W909 is not
+  paired with this Mac and no W909 was advertising in an 8 s CoreBluetooth scan (Bluetooth on, access allowed).
+- **Not yet verified on this W909:** that a write through the receiver or over BLE changes the lights. The bounded test
+  (read and back up the header and Constant record, show cyan for 6 s, restore and verify by readback) and a CoreBluetooth
+  probe are prepared locally in `reverse-engineering/wireless/` (git-ignored). Running them needs the receiver plugged in
+  with the pad switched to 2.4G, or the pad switched to Bluetooth and paired with the Mac.
+- macOS keeps the HID-over-GATT service from apps, but a custom service like `0xFFF0` stays accessible to CoreBluetooth,
+  including on a peripheral the system has connected (`retrieveConnectedPeripherals(withServices:)`).
 
 ## Corrections along the way
 
