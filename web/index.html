@@ -180,6 +180,19 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</pre>
           <button id="ed-cancel">Cancel</button>
           <button id="ed-apply" class="primary">Apply to keyboard</button>
         </div>
+
+        <div id="ed-cap" class="ed-cap" hidden>
+          <h3>Keycap</h3>
+          <label>Printed legend <input id="ed-cap-legend" placeholder="(blank cap)" autocomplete="off"></label>
+          <div class="slot-label" id="ed-cap-spares-label">Spare caps from the box</div>
+          <div class="spares" id="ed-cap-spares" role="group" aria-labelledby="ed-cap-spares-label"></div>
+          <div class="slot-label" id="ed-cap-colors-label">Color</div>
+          <div class="swatches" id="ed-cap-colors" role="group" aria-labelledby="ed-cap-colors-label">
+            <label class="swatch any" title="Any color"><input type="color" id="ed-cap-custom" aria-label="Any color"></label>
+          </div>
+          <p class="muted small">Only changes how the key looks here. Saved in this browser and in backups, not on the keyboard.
+            <button type="button" class="link" id="ed-cap-reset">Reset to the factory keycap</button></p>
+        </div>
       </aside>
     </div>
 
@@ -228,6 +241,7 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</pre>
   <script src="w909-keys.js"></script>
   <script src="w909-mock.js"></script>
   <script src="w909-effects.js"></script>
+  <script src="w909-keycaps.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

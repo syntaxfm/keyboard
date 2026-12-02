@@ -9,9 +9,9 @@ The protocol reference is `device-info/PROTOCOL.md`; read it before touching dev
 ## Layout
 - `web/` is the shipped app: plain HTML/CSS/JS, **no build step, no modules**. The one dependency is three.js r149,
   checked in as `web/vendor/three.min.js` (MIT, UMD build) for the 3D board. Scripts load as classic `<script>` tags in this
-  order: `w909-protocol.js` → `w909-keys.js` → `w909-mock.js` → `w909-effects.js` → `app.js`. `app.js` adds
+  order: `w909-protocol.js` → `w909-keys.js` → `w909-mock.js` → `w909-effects.js` → `w909-keycaps.js` → `app.js`. `app.js` adds
   `vendor/three.min.js` → `w909-board3d.js` itself, only while the 3D view is on. Each file defines one global (`W909`,
-  `W909Keys`, `W909Mock`, `W909Effects`, `THREE`, `W909Board3D`); `app.js` is an IIFE.
+  `W909Keys`, `W909Mock`, `W909Effects`, `W909Keycaps`, `THREE`, `W909Board3D`); `app.js` is an IIFE.
 - The 3D board (`w909-board3d.js`) takes over the 2D `#board`: the key buttons from `buildBoard()` become floating labels
   and clicking a cap clicks its button, so selection stays in `app.js`. It reads `selected`/`pressed` classes each frame.
   Without WebGL the 2D board stays, so keep both working. The "3D view" checkbox (on by default, saved as
@@ -19,6 +19,12 @@ The protocol reference is `device-info/PROTOCOL.md`; read it before touching dev
   `buildBoard()` made it and free all WebGL resources. To screenshot fixed angles, set `data-view="yaw,pitch,zoom"`
   on `.board3d` (e.g. `-1.45,0.12,1.5` is the left side, `3.14,0.15,1.4` the back) and compare against photos of the pad.
   The Syntax wordmark on the front is `web/syntax-wordmark.svg` (from syntaxfm.github.io/brand).
+- Custom keycaps (`w909-keycaps.js`): the key editor can change each cap's legend and color, for swapped caps. The
+  keyboard can't store this, so overrides (`{ [index]: { legend?, color? } }`, color = preset name or `#rrggbb`) live in
+  `localStorage["w909-keycaps"]` and the backup file's optional `keycaps` field. Keep the decisions (what to store, which
+  swatch is selected, cap tone) in `W909Keycaps` so `tools/test-keycaps.mjs` covers them. The 2D cap buttons carry the
+  result (`data-cap`, `data-tone`, `<small>` legend); the 3D board reads them and `W909Board3D.refresh()` repaints
+  changed caps.
 - `tools/`: Swift probes (`w909.swift`, `w909-bridge.swift`) and `test-protocol.mjs`, which runs the real web protocol code under Node against the keyboard.
 - `device-info/`: the single home for what we know about the device (sources with links, findings, protocol, raw dumps).
   Record new findings there.
@@ -51,6 +57,7 @@ The protocol reference is `device-info/PROTOCOL.md`; read it before touching dev
 
 ## Verifying changes
 - `node --check web/*.js` for syntax.
+- `node --test tools/test-keycaps.mjs` for the keycap logic (no keyboard needed).
 - UI: serve `web/` (`python3 -m http.server 8909`) and screenshot `?demo` (or `?demo=receiver`) with headless Chrome.
   Use a throwaway `--user-data-dir` (e.g. `.chrome-test/`) and delete it afterwards. Check stderr for `CONSOLE`/`Uncaught`.
 - Protocol: `node tools/test-protocol.mjs` (read-only) or `--write-test` (needs `tools/w909-bridge` built and the keyboard on the cable).

@@ -83,14 +83,31 @@ pre#log { max-height: 260px; overflow: auto; font-size: 11px; color: var(--muted
 .row-a .tray { margin: 0; }
 .cap { width: calc(var(--u) * var(--w, 1) + var(--gap) * (var(--w, 1) - 1)); height: var(--u); padding: 6px; border: none;
   border-radius: 10px; justify-content: center; box-shadow: inset 0 -6px 0 #0000004d, 0 3px 0 #00000080, 0 0 10px #2fe0a933; }
-.cap small { position: absolute; top: 4px; left: 8px; font-size: 16px; font-weight: 700; color: inherit; opacity: .55; }
+.cap small { position: absolute; top: 4px; left: 8px; font-size: 16px; font-weight: 700; color: inherit; opacity: .55; white-space: nowrap; }
+.cap small.long { font-size: 12px; top: 6px; }
 .cap span { font-size: 12px; line-height: 1.15; margin-top: 12px; }
 .cap.orange { background: linear-gradient(180deg, #f39a3a, #e2822a); color: #3b2414; }
 .cap.dark { background: linear-gradient(180deg, #46474b, #2e2f32); color: #f2f2f2; }
 .cap.light { background: linear-gradient(180deg, #c9c9c9, #adadad); color: #2b2b2b; }
 .cap.macro span { color: #6b2fd6; }
-.cap.dark.macro span { color: #c9a6ff; }
+.cap.dark.macro span, .cap.custom[data-tone="dark"].macro span { color: #c9a6ff; }
 .cap.none span { color: inherit; opacity: .45; }
+.cap.custom { background: linear-gradient(180deg, color-mix(in srgb, var(--cap) 80%, #fff), var(--cap)); color: var(--cap-ink); }
+.ed-cap { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ed-cap h3 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--yellow); }
+.swatches, .spares { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.swatches .swatch { width: 26px; height: 26px; padding: 0; margin: 0; border-radius: 6px; border: 2px solid var(--line); background: var(--cap); }
+.spare { width: 44px; height: 44px; padding: 2px; border-radius: 7px; border: 2px solid var(--line); background: var(--cap); color: var(--cap-ink);
+  font-weight: 700; font-size: 13px; line-height: 1.05; }
+.spare.long { font-size: 9px; letter-spacing: -.02em; }
+.spare.sym, .cap small.sym { font-size: 24px; line-height: 1; }
+/* a gap between cap and ring keeps the ring visible on yellow caps */
+.swatches .swatch.on, .spare.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--yellow); }
+.swatches .swatch:focus-visible, .spare:focus-visible, .swatch.any:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 5px; }
+.swatches .swatch.any { position: relative; overflow: hidden; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); cursor: pointer; }
+.swatch.any input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+button.link { background: none; border: none; padding: 0; color: var(--yellow); text-decoration: underline; font-size: inherit; }
+button.link:hover { color: #ffd06e; }
 .knob-cap, .joy-cap { border-radius: 50%; border: none; color: #3b2a07; padding: 0;
   background: radial-gradient(circle at 40% 35%, #f7c03a, #e0a015 60%, #b97f0c); box-shadow: 0 6px 0 #8a5f08, 0 8px 18px #0009; }
 .knob-cap { width: 96px; height: 96px; margin-right: 6px; flex: none; }
