@@ -19,7 +19,8 @@ The protocol reference is `device-info/PROTOCOL.md`; read it before touching dev
   `buildBoard()` made it and free all WebGL resources. To screenshot fixed angles, set `data-view="yaw,pitch,zoom"`
   on `.board3d` (e.g. `-1.45,0.12,1.5` is the left side, `3.14,0.15,1.4` the back) and compare against photos of the pad.
   The Syntax wordmark on the front is `web/syntax-wordmark.svg` (from syntaxfm.github.io/brand).
-- `tools/`: Swift probes (`w909.swift`, `w909-bridge.swift`) and `test-protocol.mjs`, which runs the real web protocol code under Node against the keyboard.
+- `tools/`: Swift probes (`w909.swift`, `w909-bridge.swift`); `test-protocol.mjs` runs the web protocol code under Node
+  against the keyboard; `test-profile-sync.mjs` and `demo-profile-sync.mjs` cover profile switching (no keyboard).
 - `device-info/`: the single home for what we know about the device (sources with links, findings, protocol, raw dumps).
   Record new findings there.
 - `reverse-engineering/`, `vendor-downloads/` and `xfp-win/` are local-only (vendor software and its disassembly). They're
@@ -27,7 +28,10 @@ The protocol reference is `device-info/PROTOCOL.md`; read it before touching dev
 
 ## Device facts that are easy to get wrong
 - Packets: feature report 6, `00 01 cmd seq arg addrLo addrHi len data…`; `cmd | 0x80` reads. Writes get no reply; wait ~50 ms.
-- Keys, knob, lighting and macros are **per profile** and apply to the *active* profile (`cmd 02 arg 2`).
+- Keys, knob, lighting and macros are **per profile** and apply to the *active* profile (`cmd 02 arg 2`). The pad can
+  switch profile by itself (the knob press cycles profiles by default). Inside `busy()`, call `padOnShownProfile()`
+  before writing per-profile settings (it offers to switch the pad back) and `stillOnShownProfile()` between and after
+  the writes. Profile keys pressed on the pad are followed via `K.profileAfter()`.
 - **16 macro slots per profile (0..15).** A macro key is `0a 00 <slot> 00`; writes to slot ≥16 are silently dropped.
   The UI allocates slots with `pickMacroSlot()`.
 - Lighting colors are **R,G,B**. Constant mode shows the color selected in the enable mask, not necessarily color 1.
@@ -50,15 +54,17 @@ The protocol reference is `device-info/PROTOCOL.md`; read it before touching dev
   by default; `W909_PID=4101` uses the receiver. The bridge for the Node tests builds the same way from `w909-bridge.swift`.
 
 ## Verifying changes
-- `node --check web/*.js` for syntax.
+- `node --check web/*.js` for syntax, and `node --test tools/test-profile-sync.mjs` (offline).
 - UI: serve `web/` (`python3 -m http.server 8909`) and screenshot `?demo` (or `?demo=receiver`) with headless Chrome.
   Use a throwaway `--user-data-dir` (e.g. `.chrome-test/`) and delete it afterwards. Check stderr for `CONSOLE`/`Uncaught`.
+- Profile switching in the real page: `node tools/demo-profile-sync.mjs` (needs Chrome and `web/` served; `--record out.mp4`
+  also saves a captioned video). In `?demo`, `W909Mock.last.press(index)` simulates a key press on the pad.
 - Protocol: `node tools/test-protocol.mjs` (read-only) or `--write-test` (needs `tools/w909-bridge` built and the keyboard on the cable).
 - Keep `w909-mock.js` behaving like the real firmware (e.g. it rejects macro slots ≥16) so the demo catches the same bugs.
 
 ## Conventions
 - Match the existing code style: small helpers, `$`/`$$` selectors, `busy()` around device work, `toast()` for feedback, and
-  `guardWrite()` before any write.
+  `guardWrite()` before any write (plus `padOnShownProfile()` for per-profile settings).
 - Factory defaults live in `W909Keys.FACTORY` (keys, knob, lighting, sleep timer). The disconnected view, factory reset and
   the demo emulator all use them; reuse them rather than duplicating.
 - Backup files are `{"format": "w909-backup", "version": 1, …}` (see `backup()` / `parseBackup()` in `app.js`). People will

@@ -17,7 +17,9 @@ const W909Mock = (() => {
       light[p].set([p ? 0x81 : 0x88, 0xff, 0x01]);
       for (let m = 1; m <= 8; m++) light[p].set([4, 0, 0, m % 3 === 2 ? 0x7f : 1, ...(m % 3 === 2 ? rainbow : [0xff, 0, 0])], m * 25);
     }
-    const macros = new Map([[0, new Uint8Array([1, 0, 8, 0, 0xe0, 10, 0x06, 10, 0x06, 0x8a, 0xe0, 0x8a])]]);
+    // Macro slots are per profile; profile 2's key 25 plays slot 0.
+    const macros = [new Map(), new Map([[0, new Uint8Array([1, 0, 8, 0, 0xe0, 10, 0x06, 10, 0x06, 0x8a, 0xe0, 0x8a])]])];
+    const receiver = productId === 0x4101; // the 2.4G receiver answers reads but ignores writes
     const settings = { 2: [1], 3: [60, 0], 4: [0x58, 2] };
     let reply = new Uint8Array(40);
 
@@ -29,6 +31,7 @@ const W909Mock = (() => {
       const out = new Uint8Array(40);
       out.set(p.slice(0, 8));
       const read = (src) => out.set(src.slice(addr, addr + len), 8);
+      if (receiver && !(cmd & 0x80)) return;
       switch (cmd) {
         case 0xf0: out.set(new TextEncoder().encode(arg === 1 ? "2.3.0400" : "K2005-B01-260915").slice(0, len), 8); break;
         case 0x82: out.set(settings[arg] || [], 8); break;
@@ -39,20 +42,45 @@ const W909Mock = (() => {
         case 0x05: knob[prof][arg].set(data, addr); break;
         case 0x89: read(light[prof]); break;
         case 0x09: light[prof].set(data, addr); break;
-        case 0x88: { const m = macros.get(arg) || new Uint8Array(4); const b = new Uint8Array(512); b.set(m); read(b); break; }
+        case 0x88: { const m = macros[prof].get(arg) || new Uint8Array(4); const b = new Uint8Array(512); b.set(m); read(b); break; }
         case 0x08: { if (arg >= 16) break; // the real firmware only has slots 0..15
-           const b = new Uint8Array(512); b.set(macros.get(arg) || []); b.set(data, addr); macros.set(arg, b); break; }
+           const b = new Uint8Array(512); b.set(macros[prof].get(arg) || []); b.set(data, addr); macros[prof].set(arg, b); break; }
       }
       if (cmd & 0x80) reply = out;
     }
 
-    return {
+    // The matrix stream (input report 5): byte row+1, bit col for matrix index row*8 + col.
+    const listeners = new Set();
+    const held = new Set();
+    const stream = () => {
+      const b = new Uint8Array(24);
+      for (const i of held) b[1 + (i >> 3)] |= 1 << (i & 7);
+      for (const cb of listeners) cb({ reportId: 5, data: new DataView(b.buffer) });
+    };
+
+    const hid = {
       vendorId: 0xb6a4, productId, opened: true,
       collections: [{ featureReports: [{ reportId: 6 }] }],
       async open() {}, async close() {},
       async sendFeatureReport(id, p) { handle(new Uint8Array(p)); },
       async receiveFeatureReport() { const b = new Uint8Array(41); b[0] = 6; b.set(reply, 1); return new DataView(b.buffer); },
+      addEventListener(type, cb) { if (type === "inputreport") listeners.add(cb); },
+      removeEventListener(type, cb) { listeners.delete(cb); },
+      // Simulates pressing and releasing a key on the pad. Profile keys switch the profile, as the firmware does.
+      async press(index, holdMs = 120) {
+        held.add(index);
+        stream();
+        const prof = settings[2][0];
+        const next = W909Keys.profileAfter(keys[prof].subarray(index * 4, index * 4 + 4), prof);
+        if (next !== null) settings[2] = [next];
+        await new Promise((r) => setTimeout(r, holdMs));
+        held.delete(index);
+        stream();
+      },
     };
+    last = hid;
+    return hid;
   }
-  return { create };
+  let last = null;
+  return { create, get last() { return last; } };
 })();

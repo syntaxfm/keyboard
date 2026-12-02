@@ -203,6 +203,15 @@ const W909Keys = (() => {
     sleepSeconds: 60,
   };
 
+  // The profile (0 or 1) a key action switches the pad to, or null if it doesn't touch the profile.
+  // Actions 09 01/02/03 are next/previous/cycle (all the same with two profiles); 09 04 n selects profile n.
+  function profileAfter(v, current) {
+    if (!v || v[0] !== 0x09) return null;
+    if (v[1] >= 0x01 && v[1] <= 0x03) return 1 - current;
+    if (v[1] === 0x04 && (v[2] === 0 || v[2] === 1)) return v[2];
+    return null;
+  }
+
   return { FACTORY, HID, hidName, codeToHid, MODS, SPECIAL, TYPE, describe, encodeEvents, decodeEvents, summarizeEvents,
-    shortcutEvents, textEvents };
+    shortcutEvents, textEvents, profileAfter };
 })();
