@@ -18,7 +18,7 @@ then poll GET_FEATURE until bytes [2..3] echo cmd+seq; the data follows the 8-by
 | 05/85 | knob table 0/1 | slot*4 | 4 | knob: slot 0 = turn left, 1 = turn right. Table 1 (factory: LED brightness −/+) has an unknown trigger; it is not press+turn, and the page doesn't show it |
 | 08/88 | macro slot 0..15 (per profile; writes to 16+ are ignored) | byte offset | ≤32 | macro stream |
 | 09/89 | 0 | 0 | 25 | lighting header: [mode (low 6 bits, keep high bits), LED mask LE16] |
-| 09/89 | 0 | mode*25 | 25 | per-mode record, mode 1..8: [brightness 0-6, speed 0-7, direction, color-enable mask (7 bits), 7 × (R,G,B)]. Colors are R,G,B (verified red/green/blue with one color enabled). Constant shows the color selected in the mask. Write the mode record first, then the header; the LEDs only refresh on a header write |
+| 09/89 | 0 | mode*25 | 25 | per-mode record, mode 1..8: [speed 0-7, direction, brightness 0-5 (0 is brightest), color-enable mask (7 bits), 7 × (R,G,B)]. Colors are R,G,B (verified red/green/blue with one color enabled). Constant shows the color selected in the mask. Write the mode record first, then the header; the LEDs only refresh on a header write |
 | f0 | 1 / 2 | 0 | 8 / 16 | firmware version / board id (ASCII) |
 
 Live key state: input report 5 (vendor page 0xFF00, 24 bytes, same interface as report 6) streams the matrix while keys

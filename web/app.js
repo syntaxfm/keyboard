@@ -429,9 +429,9 @@
     const rec = mode >= 1 && mode <= 8 ? lightRecord(mode) : null;
     $("#lt-settings").hidden = !rec;
     if (!rec) return;
-    $("#lt-bright").value = rec[0]; $("#lt-bright-v").textContent = rec[0];
-    $("#lt-speed").value = rec[1]; $("#lt-speed-v").textContent = rec[1];
-    $("#lt-dir").value = String(rec[2] ? 1 : 0);
+    $("#lt-speed").value = rec[0]; $("#lt-speed-v").textContent = rec[0];
+    $("#lt-dir").value = String(rec[1] ? 1 : 0);
+    $("#lt-bright").value = 5 - rec[2]; $("#lt-bright-v").textContent = 5 - rec[2];
     const box = $("#lt-colors");
     box.innerHTML = "";
     const color = (i) => rgbToHex(rec[4 + i * 3], rec[5 + i * 3], rec[6 + i * 3]); // stored R,G,B (verified on the LEDs)
@@ -458,9 +458,9 @@
     await busy(async () => {
       if (mode >= 1 && mode <= 8) {
         const rec = Uint8Array.from(lightRecord(mode)); // keep colors the form doesn't show
-        rec[0] = Number($("#lt-bright").value);
-        rec[1] = Number($("#lt-speed").value);
-        rec[2] = Number($("#lt-dir").value);
+        rec[0] = Number($("#lt-speed").value);
+        rec[1] = Number($("#lt-dir").value);
+        rec[2] = 5 - Number($("#lt-bright").value);
         const single = $("#lt-colors input[data-single]");
         if (single) {
           rec.set(hexToRgb(single.value), 4);
