@@ -68,10 +68,19 @@ The vendor software is copyrighted and is **not** included in this repository.
 - Lighting colors are **R, G, B**: `ff 00 00` / `00 ff 00` / `00 00 ff` showed red / green / blue with one color enabled.
 - **Constant** mode shows the color selected in the record's enable mask, not necessarily color 1.
 - The LEDs only refresh when the lighting **header** is written, so write the mode record first.
+- On firmware **2.3.0400**, a controlled red/green palette test showed that modes 1, 2, 4, 5 and 6 use enabled palette colors; modes 3, 7 and 8 render their own spectrum and ignore the saved palette. Mode 2 fills the keys in physical order and clears them in reverse. Mode 3 shows a moving spectrum; mode 4 breathes one color; mode 5 breathes through enabled colors; mode 6 fills then clears in key order and advances to the next enabled color; modes 7 and 8 transition through firmware-generated colors. The test records were restored and read back byte-for-byte.
 - Knob press = matrix index 2 (factory: LED mode cycle); joystick press = index 42 (factory: Enter).
 - Effect names from the app match what the pad does.
 - Input report 5 streams the switch matrix: byte row+1, bit col is set while index row*8 + col is held (keys 1 and 6
   read as 40 and 0).
+- **Mac Catalyst desktop app** (macOS 27.2.1, Apple Silicon, firmware 2.3.0400): USB discovery, live key selection,
+  backup export and unplug/reconnect worked. With approval, slot 1 Key 1 (index 40) changed from Keypad 1
+  (`02 59 00 00`) to A (`02 04 00 00`); the user confirmed A output. The original bytes were restored and
+  verified, and the user confirmed 1 output. Each save verified that other snapshot records were unchanged.
+  A separate approved test temporarily assigned the text macro `hi` to Key 1 using macro slot 14; the user confirmed
+  the output and the original key was restored. The app cleared the slot header, but the event bytes remained readable
+  beyond its zero length. The slot's saved raw bytes were then restored separately and verified. This does not verify
+  Mac receiver, other macro types, lighting writes, profile switching, or persistence after a write and unplug.
 
 ## Corrections along the way
 
@@ -82,6 +91,8 @@ The vendor software is copyrighted and is **not** included in this repository.
 
 ## Open questions
 
+- **Windows native write check (firmware 2.3.0400, Profile 1):** a temporary Key 1 (index 40) → F24 mapping was read back, then the original four bytes were restored and verified. After the first run, a full comparison found that unused **matrix index 15** had changed from `00 00 00 00` to `09 03 00 00` (Profile cycle, the same value as hidden index 34). Only Key 1 was written: one cmd `04` packet at address 160, length 4. The desktop app was open during that run, so the cause is unknown. A direct write of `00 00 00 00` to index 15 had no effect: it still read `09 03 00 00` immediately and after a delay. The firmware appears to manage that record. A strict rerun with the desktop app closed then passed. After the F24 write, only index 40 differed. After the restore, all 80 key records, both knob tables, all 16 macro slots, lighting and sleep were byte-identical. Physical output and unplug persistence were not checked.
+
 - **Knob table 1** (factory: LED brightness −/+): exists in memory, but it's not triggered by turning while pressed. Trigger unknown.
   Likely the Fn layer: key bank 1 looks like an Fn layer too, and no key is Fn (`0c 01`) at the factory. Untested: set a key
   to Fn, hold it and turn the knob; the LED brightness should change.
@@ -89,7 +100,7 @@ The vendor software is copyrighted and is **not** included in this repository.
 - **Macro repeat modes.** The app offers "until released", "until pressed again" and "N times". Only the count (header word) is mapped.
 - **Macro delay units** are assumed to be milliseconds.
 - **Bank 1 of the key table** (indexes 160+) holds a generic full-keyboard Fn layer that this pad doesn't seem to use.
-- **Seven-color effects:** exactly how the enable mask affects each effect.
+- **Effect direction and speed:** this lighting test confirmed color and motion patterns at one setting, but did not map every speed/direction value or every effect's palette-mask behavior across all firmware versions.
 - **Undecoded reads** (raw values in probe-reads.txt): `81` (3 bytes, middle byte drifts `de`/`df`, maybe battery),
   `82` arg 1/5/6, `86` (20 bytes), `87` (24 bytes), `8a` arg 1/5, `f1` arg 1.
 - **Lighting header high bits** (`0x80`/`0x40` in the mode byte) are preserved but not understood.

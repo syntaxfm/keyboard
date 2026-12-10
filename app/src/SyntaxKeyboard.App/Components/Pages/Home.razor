@@ -1,0 +1,647 @@
+@page "/"
+@using SyntaxKeyboard.Core
+@using Microsoft.Extensions.Logging
+@implements IAsyncDisposable
+@inject IHidProvider Provider
+@inject ProfileLibrary Library
+@inject PadController Pad
+@inject KeycapStore Caps
+@inject ILogger<Home> Logger
+
+<PageTitle>Syntax Keyboard</PageTitle>
+
+<header class="app-bar">
+    <h1 class="brand"><img src="syntax-wordmark.svg" alt="Syntax" /><span>Keyboard</span></h1>
+    <nav class="app-tabs" aria-label="Main navigation">
+        <button aria-current="@(activeTab == "keyboard" ? "page" : null)" @onclick='() => ShowTab("keyboard")' disabled="@(busy || HasLightingPreview)">Keyboard</button>
+        <button aria-current="@(activeTab == "profiles" ? "page" : null)" @onclick='() => ShowTab("profiles")' disabled="@(busy || HasLightingPreview)">Profiles</button>
+        <button aria-current="@(activeTab == "gallery" ? "page" : null)" @onclick='() => ShowTab("gallery")' disabled="@(busy || HasLightingPreview)">Gallery</button>
+        <button aria-current="@(activeTab == "lighting" ? "page" : null)" @onclick='() => ShowTab("lighting")' disabled="@(busy || HasLightingPreview)">Lighting</button>
+        <button aria-current="@(activeTab == "switching" ? "page" : null)" @onclick='() => ShowTab("switching")' disabled="@(busy || HasLightingPreview)">App switching</button>
+        <button class="settings-tab" aria-current="@(activeTab == "settings" ? "page" : null)" @onclick='() => ShowTab("settings")' disabled="@(busy || HasLightingPreview)">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.4 4.78L10.69 2.09A10 10 0 0 1 13.31 2.09L13.6 4.78A7.4 7.4 0 0 1 15.98 5.76L18.09 4.07A10 10 0 0 1 19.93 5.91L18.24 8.02A7.4 7.4 0 0 1 19.22 10.4L21.91 10.69A10 10 0 0 1 21.91 13.31L19.22 13.6A7.4 7.4 0 0 1 18.24 15.98L19.93 18.09A10 10 0 0 1 18.09 19.93L15.98 18.24A7.4 7.4 0 0 1 13.6 19.22L13.31 21.91A10 10 0 0 1 10.69 21.91L10.4 19.22A7.4 7.4 0 0 1 8.02 18.24L5.91 19.93A10 10 0 0 1 4.07 18.09L5.76 15.98A7.4 7.4 0 0 1 4.78 13.6L2.09 13.31A10 10 0 0 1 2.09 10.69L4.78 10.4A7.4 7.4 0 0 1 5.76 8.02L4.07 5.91A10 10 0 0 1 5.91 4.07L8.02 5.76A7.4 7.4 0 0 1 10.4 4.78Z" /><circle cx="12" cy="12" r="3" /></svg>
+            Settings
+        </button>
+    </nav>
+    <div class="bar-status">
+        <div class="connection"><span class="status-dot @(session is null ? "" : "online")"></span>@ConnectionLabel</div>
+        @if (session is not null)
+        {
+            <button class="ghost" disabled="@(busy || dirty)" @onclick="Reload">Reload from pad</button>
+            <button class="ghost" disabled="@(busy || HasLightingPreview)" @onclick="Disconnect">Disconnect</button>
+        }
+    </div>
+</header>
+
+<main aria-busy="@busy.ToString().ToLowerInvariant()">
+    <div class="notice @(error ? "error" : "")" role="@(error ? "alert" : "status")" aria-live="polite">
+        @if (busy) { <span class="working" aria-hidden="true"></span> }
+        <span>@message</span>
+    </div>
+
+    @if (session?.Device.IsReadOnly == true)
+    {
+        <div class="warning">Receiver connection is read-only. Switch to the USB cable to save settings or change profiles.</div>
+    }
+    @if (session?.NeedsReload == true)
+    {
+        <div class="warning" role="alert">The pad's active slot or settings may have changed. Reload from the pad before making another change.</div>
+    }
+    @if (session?.Snapshot is { Firmware: not "2.3.0400" } untested)
+    {
+        <div class="warning">
+            Firmware @untested.Firmware has not been verified. A recovery backup is required before writing.
+            <label class="check"><input type="checkbox" @bind="session.FirmwareAcknowledged" disabled="@busy" /> I understand the risk of changing this firmware.</label>
+        </div>
+    }
+
+    <div hidden="@(activeTab != "profiles" && activeTab != "gallery")">
+        <ProfileLibraryPanel @ref="libraryPanel" Gallery="@(activeTab == "gallery")" RefreshToken="@profileRefreshToken" Busy="@busy" HasDraft="@dirty" Connected="@(session is not null)" CanWrite="@CanWrite"
+                             ActiveProfile="@snapshot.Profile" ActiveProfileKnown="@(session is { NeedsReload: false, Snapshot: not null })"
+                             LoadLayout="LoadLayout" SaveLayout="SaveLocalProfile" />
+    </div>
+
+    <div hidden="@(activeTab != "switching")">
+        <AppSwitchingPanel Settings="@Pad.Switching" Busy="@busy" Ready="@Pad.SwitchingReady" Paused="@(Pad.Pause != SwitchingPause.None)"
+                           Status="@Pad.SwitchingStatus" LastApplication="@Pad.LastApplication" Preferences="@Pad.Preferences"
+                           Profiles="@(profilesLoaded ? profiles : null)"
+                           SaveSettings="SaveSwitchSettings" OpenSettings='() => ShowTab("settings")' Resume="ResumeSwitching" Pause="PauseSwitching" />
+    </div>
+
+    <div hidden="@(activeTab != "settings")">
+        <SettingsPanel Preferences="@Pad.Preferences" SavePreferences="SavePreferences" />
+    </div>
+
+    <div hidden="@(activeTab != "lighting")">
+        <LightingPanel RefreshToken="@lightingRefreshToken" Busy="@busy" CanWrite="@CanWrite" HasDraft="@dirty" HasTemporaryPreview="@HasLightingPreview"
+                       ActiveSlot="@snapshot.Profile" Snapshot="@session?.Snapshot" ApplyLighting="ApplyLighting"
+                       StartPreview="StartLightingPreview" RestorePreview="RestoreLightingPreview" />
+    </div>
+
+    <div hidden="@(activeTab != "keyboard")">
+    <section class="workspace">
+        <div class="pad-area">
+            <div class="pad-toolbar">
+                <div class="slot-controls">
+                    <div class="profiles" role="group" aria-label="Active device profile">
+                        @for (byte p = 0; p < 2; p++)
+                        {
+                            var profile = p;
+                            <button class="@(snapshot.Profile == p ? "active" : "")"
+                                    disabled="@(busy || !CanWrite || snapshot.Profile == p || dirty)" @onclick="() => SwitchProfile(profile)">
+                                Onboard slot @(p + 1)
+                            </button>
+                        }
+                    </div>
+                    @if (session is not null && profilesLoaded)
+                    {
+                        var holds = CurrentSlot;
+                        <div class="slot-profile">
+                            <div class="slot-profile-state" role="status" title="@(holds.Profile is null ? "These mappings don't match any saved profile." : holds.Edited ? "Changed since this profile was loaded." : null)">
+                                <small>Slot @(snapshot.Profile + 1) holds</small>
+                                @if (session.NeedsReload)
+                                {
+                                    <strong>Reload to check</strong>
+                                }
+                                else
+                                {
+                                    <span><strong>@(holds.Profile?.Name ?? "Custom mappings")</strong>@if (holds.Edited) { <span class="slot-badge">Edited</span> }</span>
+                                }
+                            </div>
+                            <select @key="profiles" aria-label="@($"Profile for onboard slot {snapshot.Profile + 1}")" value="@pendingProfile" @onchange="ChooseProfile" disabled="@(busy || !CanWrite || dirty)">
+                                <option value="">Load a profile...</option>
+                                @ProfileOptions.For(profiles)
+                            </select>
+                        </div>
+                    }
+                </div>
+                <label class="check"><input type="checkbox" @bind="pressToSelect" disabled="@(busy || session is null || dirty)" /> Press pad to select</label>
+            </div>
+            @if (PendingLayout is { } pending && session is not null)
+            {
+                <div class="slot-load-confirm" role="group" aria-labelledby="slot-load-title" aria-describedby="slot-load-detail">
+                    <div>
+                        <strong id="slot-load-title">Load @pending.Name into onboard slot @(snapshot.Profile + 1)?</strong>
+                        <p id="slot-load-detail">@LoadSummary(pending)</p>
+                    </div>
+                    <div class="confirm-actions">
+                        <button disabled="@busy" @onclick="CancelPendingProfile">Cancel</button>
+                        <button class="primary" disabled="@(busy || !CanWrite || dirty)" @onclick="LoadPendingProfile">Load into slot @(snapshot.Profile + 1)</button>
+                    </div>
+                </div>
+            }
+            <PadBoard Lights="@PadLights" Selected="@selected" Held="@held" Describe="DescribeControl" Disabled="PadControlDisabled"
+                      OnSelect="Select" Status="@PadStatus" Overlay="@(session is null ? OfflineOverlay : null)" />
+            <div class="pad-caption">
+                <span>@(session is null ? "Connect by USB to read your actual mappings." : "Select a control to inspect its onboard mapping.")</span>
+                @if (PadLights is not null) { <span class="pad-note">Pad glow approximates slot @(snapshot.Profile + 1)'s saved lighting.</span> }
+                <span>Changes require Apply</span>
+            </div>
+            <details class="device-details">
+                <summary>Device &amp; recovery</summary>
+                <dl>
+                    <dt>Firmware</dt><dd>@(session?.Snapshot?.Firmware ?? "Not connected")</dd>
+                    <dt>Board</dt><dd>@(session?.Snapshot?.Board ?? "Not connected")</dd>
+                    <dt>Configuration</dt><dd>Native HID / report 6</dd>
+                    <dt>Recovery</dt><dd>A local profile backup is created before each change.</dd>
+                </dl>
+                <button disabled="@(busy || session is null || dirty || HasLightingPreview)" @onclick="Export">Export profile backup</button>
+                @if (session?.RecoveryPath is { } path)
+                {
+                    <p class="backup-path">@path</p>
+                    <button disabled="@busy" @onclick="CopyBackupPath">Copy backup path</button>
+                }
+                <p>Backup files use the browser configurator's version-1 format. Use that app for full-profile restore.</p>
+            </details>
+        </div>
+
+        <aside class="editor" aria-label="Control editor">
+            @if (selected is null)
+            {
+                <div class="editor-empty">
+                    <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="12" width="38" height="38" rx="8" /><path d="M22 30h14M29 23v14M42 42l12 12M45 52l9 2-2-9" /></svg>
+                    <h2>Start with a key.</h2>
+                    <p>Select any control on the pad to see what it does and make it yours.</p>
+                    <small>No changes are made until you Apply.</small>
+                </div>
+            }
+            else
+            {
+                <div class="editor-heading"><span class="selected-legend">@SelectedLegend</span><div><h2>@selected.Name</h2><p>@(selected.IsEncoder ? "Encoder action" : $"Matrix {selected.Index}")</p></div></div>
+                <div class="current-action"><span>On the pad</span><strong>@DescribeControl(selected)</strong></div>
+                <ActionFields Draft="draft" Disabled="@(busy || !CanWrite)" Changed="DraftChanged" />
+                <div class="editor-footer">
+                    <p>@(dirty ? "Unsaved change - only in this editor" : "No pending changes")</p>
+                    <div><button disabled="@(busy || !dirty)" @onclick="CancelEdit">Cancel</button><button class="primary" disabled="@(busy || !dirty || !CanWrite || draft.Kind == "preserve" || draft.Problem is not null)" @onclick="Apply">Apply to pad</button></div>
+                </div>
+                @if (Keycaps.IsKey(selected)) { <KeycapEditor Key="selected" /> }
+            }
+        </aside>
+    </section>
+    </div>
+    <footer class="app-footer"><span>LOCAL BY DESIGN. BUILT FOR YOUR SYNTAX PAD.</span><span>Community companion / open source</span></footer>
+</main>
+
+@code {
+    private KeyboardSession? session => Pad.Session;
+    private KeyboardSession? knownSession;
+    private ProfileSnapshot snapshot = ActionCatalog.Factory();
+    private IReadOnlyList<HidDeviceInfo> devices = [];
+    private string deviceId = "";
+    private Control? selected;
+    private ProfileLibraryPanel? libraryPanel;
+    private string activeTab = "keyboard";
+    private int profileRefreshToken, lightingRefreshToken;
+    private bool busy, error, pressToSelect, disposed;
+    // The controller holds the draft flag so background and tray switches never change slots under an unsaved edit.
+    private bool dirty { get => Pad.HasDraft; set => Pad.HasDraft = value; }
+    private PadController.Lease? lease;
+    private string message = "Plug in with USB, then scan. Your keyboard keeps its settings when this app is closed.";
+    private readonly ActionDraft draft = new();
+
+    // Saved profiles for the Keyboard picker and App switching rules. The Profiles tab keeps its own list.
+    private IReadOnlyList<SavedLayout> profiles = Array.Empty<SavedLayout>();
+    private bool profilesLoaded;
+    private int profilesRevision = -1;
+    private string pendingProfile = "";
+    private (ProfileSnapshot Snapshot, IReadOnlyList<SavedLayout> Profiles, Guid? Loaded, SlotProfile Result)? slotCache;
+
+    private async Task ShowTab(string tab)
+    {
+        activeTab = tab;
+        Pad.WatchFocusedApp = tab == "switching";
+        if (tab is "profiles" or "gallery") profileRefreshToken++;
+        if (tab == "lighting") lightingRefreshToken++;
+        // Profiles can be created, edited or deleted in their tab without going through the controller.
+        await RefreshProfilesAsync(force: true);
+    }
+
+    private async Task RefreshProfilesAsync(bool force = false)
+    {
+        if (!force && profilesLoaded && Library.Revision == profilesRevision) return;
+        try
+        {
+            await Library.EnsureDefaultsAsync();
+            var revision = Library.Revision;
+            profiles = await Library.ReadAsync();
+            profilesRevision = revision;
+            profilesLoaded = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The Profiles tab shows the problem and how to fix it.
+            Logger.LogError(ex, "Saved profiles could not be read");
+            profilesLoaded = false;
+        }
+        if (PendingLayout is null) pendingProfile = "";
+    }
+
+    private SlotProfile CurrentSlot
+    {
+        get
+        {
+            var loaded = Pad.LoadedProfile(snapshot.Profile);
+            if (slotCache is { } cached && ReferenceEquals(cached.Snapshot, snapshot) && ReferenceEquals(cached.Profiles, profiles) && cached.Loaded == loaded)
+                return cached.Result;
+            var result = SlotProfile.Identify(snapshot, profiles, loaded);
+            slotCache = (snapshot, profiles, loaded, result);
+            return result;
+        }
+    }
+
+    private SavedLayout? PendingLayout => ProfileOptions.Parse(pendingProfile) is { } id ? profiles.FirstOrDefault(p => p.Id == id) : null;
+
+    private void ChooseProfile(ChangeEventArgs e) => pendingProfile = e.Value as string ?? "";
+
+    private void CancelPendingProfile() => pendingProfile = "";
+
+    private Task LoadPendingProfile()
+    {
+        if (PendingLayout is not { } layout) return Task.CompletedTask;
+        pendingProfile = "";
+        return LoadLayout((layout, snapshot.Profile));
+    }
+
+    private string LoadSummary(SavedLayout layout)
+    {
+        var slot = snapshot.Profile;
+        if (layout.Matches(snapshot)) return $"Onboard slot {slot + 1} already matches it, so nothing will be written.";
+        var lighting = layout.Lighting is null ? "keeps its lighting" : $"applies its lighting ({layout.Lighting.Name})";
+        var automation = AutomationLoadsInto(slot)
+            ? $" App switching also loads profiles into slot {slot + 1} and may replace this one when a matching app is focused."
+            : "";
+        return $"Replaces the slot's mappings and macros and {lighting}. Only what differs is written, after a recovery backup. Don't use the pad while it loads.{automation}";
+    }
+
+    private bool AutomationLoadsInto(byte slot) => Pad.SwitchingReady && Pad.Switching.Enabled &&
+        (Pad.Switching.Rules.Any(r => r.Slot == slot && r.ProfileId is not null) ||
+         (Pad.Switching.FallbackSlot == slot && Pad.Switching.FallbackProfileId is not null));
+    private HashSet<int> held = [];
+    private CancellationTokenSource? lightingPreviewCountdownCancellation;
+    private Task? lightingPreviewCountdown;
+    private bool HasLightingPreview => session?.HasLightingPreview == true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Pad.InitializeAsync();
+        Pad.Changed += OnPadChanged;
+        Pad.KeysChanged += OnKeys;
+        Pad.Notice += OnNotice;
+        Pad.WindowVisibilityChanged += OnWindowVisibilityChanged;
+        Caps.Changed += OnCapsChanged;
+        if (Pad.Preferences.ConnectAutomatically)
+            message = "Plug in your pad with a USB cable and it connects automatically. Your keyboard keeps its settings when this app is closed.";
+        if ((Pad.StartupProblem ?? Pad.ConnectionProblem) is { } problem) { error = true; message = problem; }
+        await RefreshProfilesAsync();
+        await SyncFromPad();
+    }
+
+    private void OnPadChanged() => _ = InvokeAsync(SyncFromPad);
+    private void OnCapsChanged() => _ = InvokeAsync(StateHasChanged);
+    private string SelectedLegend => selected is null ? "" : Caps.Resolve(selected).Legend is { Length: > 0 } legend ? PadBoard.Face(legend) : "Blank";
+
+    // Adopts connections and slot changes made in the background or from the tray.
+    private async Task SyncFromPad()
+    {
+        if (disposed) return;
+        var current = Pad.Session;
+        var sessionChanged = !ReferenceEquals(current, knownSession);
+        if (!busy && (sessionChanged || (current?.Snapshot is { } latest && !ReferenceEquals(latest, snapshot))))
+        {
+            var next = current?.Snapshot ?? ActionCatalog.Factory();
+            var profileChanged = sessionChanged || next.Profile != snapshot.Profile;
+            knownSession = current;
+            snapshot = next;
+            if (sessionChanged) pressToSelect = false;
+            if (profileChanged) { selected = null; dirty = false; held.Clear(); pendingProfile = ""; }
+            else if (selected is not null && !dirty) LoadEditor(selected);
+            if (libraryPanel is not null) await libraryPanel.RefreshAsync();
+        }
+        await RefreshProfilesAsync();
+        StateHasChanged();
+    }
+
+    private void OnNotice(string text, bool isError) => _ = InvokeAsync(() =>
+    {
+        if (disposed || busy) return;
+        message = text; error = isError;
+        StateHasChanged();
+    });
+
+    private void OnWindowVisibilityChanged(bool visible)
+    {
+        if (visible) return;
+        // A hidden window can't show an unsaved edit, so drop it before background switching moves slots.
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed) return;
+            if (dirty) CancelEdit();
+            if (HasLightingPreview) await RestoreLightingPreview();
+            StateHasChanged();
+        });
+    }
+
+    private Task SaveSwitchSettings(AppSwitchSettings settings) => Run("Saving app switching rules locally...",
+        () => Pad.SaveSwitchingAsync(lease!, settings),
+        "Rules saved. Rules with a profile load it into their slot when needed; the rest only select a slot.");
+
+    private async Task SavePreferences(AppPreferences preferences)
+    {
+        try
+        {
+            await Pad.SavePreferencesAsync(preferences);
+            error = false; message = "Preference saved.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Logger.LogError(ex, "Saving app preferences failed");
+            error = true; message = ex.Message;
+        }
+    }
+
+    private Task ResumeSwitching()
+    {
+        if (!busy) Pad.ResumeSwitching();
+        return Task.CompletedTask;
+    }
+
+    private Task PauseSwitching()
+    {
+        if (!busy) Pad.PauseSwitching();
+        return Task.CompletedTask;
+    }
+    private bool IsDemo => Pad.IsDemo;
+    private bool CanWrite => Pad.CanWrite;
+    private string ConnectionLabel => session is null ? "Not connected" : IsDemo ? "Demo - no hardware" : session.Device.IsReadOnly ? "2.4G / read only" : "Connected / USB";
+
+    private RenderFragment OfflineOverlay => @<div class="offline-card">
+        <h2>Your pad. Your shortcuts.</h2>
+        <p>Make every key work your way. Saved to the pad, not just this app.</p>
+        @if (devices.Count > 0)
+        {
+            <div class="device-picker" role="group" aria-label="Available keyboards">
+                <label for="device">Available pad</label>
+                <select id="device" @bind="deviceId" disabled="@busy">
+                    @foreach (var device in devices) { <option value="@device.Id">@device</option> }
+                </select>
+                <button class="primary" @onclick="Connect" disabled="@busy">Connect</button>
+            </div>
+        }
+        <div class="connect-actions">
+            <button disabled="@busy" @onclick="Scan">Scan for a pad</button>
+            <button class="primary" disabled="@busy" @onclick="Demo">Try demo</button>
+        </div>
+        @if (Pad.Preferences.ConnectAutomatically) { <p class="auto-connect-note">Plugged in by USB? It connects automatically.</p> }
+    </div>;
+
+    private LightPreview? PadLights => session is null ? null : LightPreview.FromSnapshot(snapshot);
+    private string PadStatus => session is null ? "LAYOUT PREVIEW" : IsDemo ? "DEMO PAD" : "USB / 2.4G / BLUETOOTH";
+    private bool PadControlDisabled(Control control) => busy || session is null || (dirty && selected != control);
+
+    private string DescribeControl(Control control)
+    {
+        var action = snapshot.Action(control);
+        return action[0] == 10 && action[2] < 16 ? ActionCatalog.DescribeMacro(snapshot.Macros[action[2]]) : ActionCatalog.Describe(action);
+    }
+
+    private async Task Run(string progress, Func<Task> action, string? success = null)
+    {
+        if (busy) return;
+        busy = true; error = false; message = progress;
+        StateHasChanged();
+        try
+        {
+            using (lease = await Pad.AcquireAsync())
+            {
+                await action();
+                if (success is not null) message = success;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception)
+        {
+            Logger.LogError(ex, "Keyboard operation failed: {Operation}", progress);
+            message = $"{ex.Message} No writes will be retried automatically.";
+            error = true;
+        }
+        finally { lease = null; busy = false; }
+        await SyncFromPad();
+    }
+
+    private Task Scan() => Run("Looking for your Syntax pad...", async () =>
+    {
+        devices = await Provider.DiscoverAsync();
+        deviceId = devices.FirstOrDefault()?.Id ?? "";
+        message = devices.Count == 0 ? "No pad found. Use a USB data cable, close the vendor app, then scan again." : "Choose the pad to read its settings.";
+    });
+
+    private Task Connect() => Run("Reading the pad. No configuration is being changed...", async () =>
+    {
+        var device = devices.FirstOrDefault(d => d.Id == deviceId) ?? throw new InvalidOperationException("Scan and choose a device first.");
+        await Pad.OpenAsync(lease!, await Provider.OpenAsync(device));
+    }, "Settings loaded from your pad. Select a control to begin.");
+
+    private Task Demo() => Run("Preparing a local demo...", () => Pad.OpenAsync(lease!, new DemoTransport()), "Demo mode. Changes affect only this simulated pad.");
+
+    private void OnKeys(int[] indexes)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed) return;
+            if (indexes.Contains(-1))
+            {
+                pressToSelect = false; held.Clear();
+                message = Pad.Preferences.ConnectAutomatically
+                    ? $"Keyboard disconnected. Plug it back in by USB and it reconnects automatically.{(dirty ? " Cancel your unsaved edit first; it will not be replayed." : "")}"
+                    : "Keyboard disconnected or key-state stream failed. Disconnect, then scan to reconnect. Pending edits will not be replayed.";
+                error = true;
+            }
+            else
+            {
+                var newlyPressed = indexes.Except(held).ToArray();
+                held = indexes.ToHashSet();
+                if (pressToSelect && !dirty && !busy)
+                {
+                    var target = Control.All.FirstOrDefault(c => !c.IsEncoder && newlyPressed.Contains(c.Index));
+                    if (target is not null) Select(target);
+                }
+            }
+            StateHasChanged();
+            await Task.CompletedTask;
+        });
+    }
+
+    private void Select(Control control)
+    {
+        if (dirty || busy) return;
+        LoadEditor(control);
+    }
+
+    private void LoadEditor(Control control)
+    {
+        selected = control;
+        var action = snapshot.Action(control);
+        var macro = action[0] == 0x0a && action[2] < 16 ? snapshot.Macros[action[2]] : null;
+        draft.Load(action, macro, control.IsEncoder);
+        dirty = false;
+    }
+
+    private void DraftChanged() => dirty = draft.Modified;
+    private void CancelEdit() { dirty = false; if (selected is not null) LoadEditor(selected); }
+
+    private Task Apply() => Run("Backing up, saving and verifying your mapping...", async () =>
+    {
+        if (selected is null || session is null) throw new InvalidOperationException("Connect and select a control.");
+        var action = draft.BuildAction();
+        MacroData? macro;
+        try { macro = draft.BuildMacro(); }
+        catch (ArgumentException ex) { throw new InvalidOperationException(ex.Message, ex); }
+        await session.ApplyAsync(selected, action, macro);
+        snapshot = session.Snapshot!;
+        dirty = false; LoadEditor(selected);
+    }, "Saved and verified on the pad. Your recovery backup is in Device & recovery.");
+
+    private Task Reload() => Run("Reloading actual keyboard settings...", async () =>
+    {
+        if (session is null) return;
+        await Pad.ReloadAsync(lease!);
+        snapshot = session.Snapshot!;
+        if (libraryPanel is not null) await libraryPanel.RefreshAsync();
+        held.Clear(); dirty = false;
+        if (selected is not null) LoadEditor(selected);
+    }, "Settings reloaded. No configuration was changed.");
+
+    private Task SwitchProfile(byte profile) => Run($"Switching the pad to Profile {profile + 1}...", async () =>
+    {
+        await session!.SwitchProfileAsync(profile);
+        snapshot = session.Snapshot!; selected = null; held.Clear();
+        if (libraryPanel is not null) await libraryPanel.RefreshAsync();
+    }, $"Profile {profile + 1} is active on the pad.");
+
+    private Task Export() => Run("Reading a fresh profile backup...", async () =>
+    {
+        await session!.ExportAsync();
+        snapshot = session.Snapshot!;
+        if (selected is not null) LoadEditor(selected);
+    }, "Profile exported locally. Copy its path from Device & recovery.");
+    private Task SaveLocalProfile(string name) => Run("Saving a new profile on this computer...", async () =>
+    {
+        if (session is null || dirty) throw new InvalidOperationException("Connect a pad and finish the current edit first.");
+        snapshot = await session.LoadAsync();
+        if (selected is not null) LoadEditor(selected);
+        await Library.SaveNewAsync(SavedLayout.Capture(snapshot, name, OperatingSystem.IsMacCatalyst() ? "macOS" : "Windows",
+            LightingScene.Capture(snapshot, "Captured lighting")));
+        if (libraryPanel is not null) await libraryPanel.RefreshAsync();
+    }, "Profile saved locally. You can load it into either onboard slot whenever you need it.");
+    private Task LoadLayout((SavedLayout Layout, byte Slot) request) => Run($"Backing up and loading into onboard slot {request.Slot + 1}. Please don't use the pad...", async () =>
+    {
+        if (session is null || dirty) throw new InvalidOperationException("Connect a pad and finish the current edit first.");
+        var previousProfile = snapshot.Profile;
+        try
+        {
+            await session.ApplyLayoutToProfileAsync(request.Layout, request.Slot);
+            Pad.RecordLoaded(request.Slot, request.Layout.Id);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception)
+        {
+            if (session.NeedsReload)
+                throw new IOException($"The active slot or its mappings may have changed. Reload from the pad. {ex.Message}", ex);
+            if (previousProfile != request.Slot && session.Snapshot?.Profile == request.Slot)
+                throw new IOException($"Onboard slot {request.Slot + 1} is active, but the profile did not finish loading. {ex.Message}", ex);
+            throw;
+        }
+        finally
+        {
+            if (!session.NeedsReload && session.Snapshot is { } current && current.Profile != snapshot.Profile)
+            {
+                snapshot = current;
+                selected = null; held.Clear();
+            }
+        }
+        snapshot = session.Snapshot!;
+        selected = null; held.Clear();
+        if (libraryPanel is not null) await libraryPanel.RefreshAsync();
+    }, request.Layout.Lighting is null
+        ? $"Profile loaded into onboard slot {request.Slot + 1}. That slot is active; existing lighting and power settings were preserved."
+        : $"Profile and {LightingScene.Modes[request.Layout.Lighting.Mode]} lighting loaded into onboard slot {request.Slot + 1}. That slot is active; power settings were preserved.");
+
+    private Task ApplyLighting(LightingScene scene) => Run("Backing up, applying and verifying lighting...", async () =>
+    {
+        if (session is null || dirty) throw new InvalidOperationException("Connect a pad and finish the current key edit first.");
+        await session.ApplyLightingAsync(scene);
+        snapshot = session.Snapshot!;
+    }, $"Applied {LightingScene.Modes[scene.Mode]} lighting to onboard slot {snapshot.Profile + 1}. A recovery backup was saved.");
+
+    private async Task StartLightingPreview(LightingScene scene)
+    {
+        await Run("Backing up and starting a 30-second lighting preview...", async () =>
+        {
+            if (session is null || dirty) throw new InvalidOperationException("Connect a pad and finish the current key edit first.");
+            await session.StartLightingPreviewAsync(scene);
+            snapshot = session.Snapshot!;
+        }, "Temporary lighting preview started. Previous lighting will be restored in 30 seconds.");
+        if (!HasLightingPreview) return;
+        lightingPreviewCountdownCancellation?.Cancel();
+        lightingPreviewCountdownCancellation?.Dispose();
+        lightingPreviewCountdownCancellation = new();
+        lightingPreviewCountdown = RestoreLightingPreviewAfterDelay(lightingPreviewCountdownCancellation.Token);
+    }
+
+    private async Task RestoreLightingPreviewAfterDelay(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+            await InvokeAsync(RestoreLightingPreview);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+    }
+
+    private Task RestoreLightingPreview()
+    {
+        lightingPreviewCountdownCancellation?.Cancel();
+        return Run("Restoring previous onboard lighting...", async () =>
+        {
+            if (session is null) throw new InvalidOperationException("Reconnect and reload the pad before restoring lighting.");
+            await session.RestoreLightingPreviewAsync();
+            snapshot = session.Snapshot!;
+        }, "Previous lighting restored and verified.");
+    }
+    private Task CopyBackupPath() => Run("Copying backup path...", () => Clipboard.Default.SetTextAsync(session!.RecoveryPath!), "Backup path copied.");
+    private Task Disconnect() => Run("Disconnecting...", async () =>
+    {
+        await Pad.CloseAsync(lease!);
+        selected = null; dirty = false; held.Clear(); pressToSelect = false;
+    }, Pad.Preferences.ConnectAutomatically
+        ? "Disconnected. The pad won't reconnect automatically until you connect it again."
+        : "Disconnected. No edits will be replayed when you reconnect.");
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        Pad.Changed -= OnPadChanged;
+        Pad.KeysChanged -= OnKeys;
+        Pad.Notice -= OnNotice;
+        Pad.WindowVisibilityChanged -= OnWindowVisibilityChanged;
+        Caps.Changed -= OnCapsChanged;
+        dirty = false;
+        Pad.WatchFocusedApp = false;
+        lightingPreviewCountdownCancellation?.Cancel();
+        if (lightingPreviewCountdown is not null) await lightingPreviewCountdown;
+        lightingPreviewCountdownCancellation?.Dispose();
+        // The connection outlives this view (the Mac window can close while the menu bar keeps switching), but a preview must not.
+        if (HasLightingPreview)
+        {
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var closing = await Pad.AcquireAsync(timeout.Token);
+                if (session is { HasLightingPreview: true } current) await current.RestoreLightingPreviewAsync();
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or
+                System.ComponentModel.Win32Exception or OperationCanceledException)
+            {
+                Logger.LogError(ex, "Could not restore temporary lighting while closing; use the local recovery backup if needed");
+            }
+        }
+    }
+}
